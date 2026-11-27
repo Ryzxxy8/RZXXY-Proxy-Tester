@@ -1,5 +1,6 @@
 import requests
-from proxy_config import get_proxy_url, TIMEOUT, TEST_URL
+
+from proxy_config import TEST_URL, TIMEOUT, get_proxy_url
 
 
 def check_connection():
