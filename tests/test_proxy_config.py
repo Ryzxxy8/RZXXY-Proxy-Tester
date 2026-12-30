@@ -146,5 +146,27 @@ class TestProxyConfig(unittest.TestCase):
         self.assertNotIn("private-canary", str(ctx.exception))
 
 
+    def test_unset_flag_with_proxy_config_fails(self):
+        proxy_config.PROXY_ENABLED = None
+        with self.assertRaises(proxy_config.ProxyConfigError):
+            proxy_config.get_proxy_url()
+
+    def test_unset_flag_without_proxy_settings_remains_direct(self):
+        proxy_config.PROXY_ENABLED = None
+        proxy_config.PROXY_HOST = ""
+        proxy_config.PROXY_PORT = ""
+        self.assertIsNone(proxy_config.get_proxy_url())
+
+    def test_explicit_disabled_with_proxy_settings_remains_direct(self):
+        proxy_config.PROXY_ENABLED = "false"
+        self.assertIsNone(proxy_config.get_proxy_url())
+
+    def test_legacy_numeric_ip_forms_rejected(self):
+        for host in ("0x7f000001", "0x7f.0.0.1", "0177.0.0.1", "2130706433", "127.1"):
+            with self.subTest(host=host):
+                with self.assertRaises(proxy_config.ProxyConfigError):
+                    proxy_config.validate_host(host)
+
+
 if __name__ == "__main__":
     unittest.main()

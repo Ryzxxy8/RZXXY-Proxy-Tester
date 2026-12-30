@@ -4,7 +4,7 @@ import re
 from ipaddress import ip_address
 from urllib.parse import quote
 
-PROXY_ENABLED = os.getenv("PROXY_ENABLED", "false")
+PROXY_ENABLED = os.getenv("PROXY_ENABLED")
 PROXY_HOST = os.getenv("PROXY_HOST", "")
 PROXY_PORT = os.getenv("PROXY_PORT", "")
 PROXY_USERNAME = os.getenv("PROXY_USERNAME", "")
@@ -34,7 +34,7 @@ def validate_host(host):
         ip = ip_address(host)
     except ValueError:
         label = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-        if re.fullmatch(r"[0-9.]+", host) or not all(
+        if re.fullmatch(r"(?:[0-9]+|0[xX][0-9A-Fa-f]+)(?:\.(?:[0-9]+|0[xX][0-9A-Fa-f]+))*", host) or not all(
             re.fullmatch(label, part) for part in host.split(".")
         ):
             raise ProxyConfigError("Invalid proxy host") from None
@@ -68,6 +68,10 @@ def validate_credentials(username, password):
 
 
 def get_proxy_url():
+    if PROXY_ENABLED is None:
+        if any((PROXY_HOST, PROXY_PORT, PROXY_USERNAME, PROXY_PASSWORD)):
+            raise ProxyConfigError("Explicit PROXY_ENABLED required when proxy settings are present")
+        return None
     if not parse_bool(PROXY_ENABLED, "PROXY_ENABLED"):
         return None
     if not PROXY_HOST or not PROXY_PORT:

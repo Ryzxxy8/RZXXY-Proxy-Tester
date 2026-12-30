@@ -1,0 +1,77 @@
+name: Proxy Security CI
+on:
+  push:
+    branches: [master, 'feat/**']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python }} / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: '3.10'}
+          - {os: ubuntu-latest, python: '3.13'}
+          - {os: macos-latest, python: '3.13'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install hash-locked dependencies
+        run: python -m pip install --only-binary=:all: --require-hashes -r requirements.txt
+      - name: Check dependencies
+        run: python -m pip check
+      - name: Offline regression tests
+        run: python -m unittest discover -s tests -v
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install audit tool
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit locked runtime dependencies
+        run: python -m pip_audit --no-deps --disable-pip -r requirements.txt
+
+  gitleaks:
+    name: Gitleaks full-history scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download version-pinned Gitleaks and verify release checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${version}"
+          dir="$(mktemp -d)"
+          cd "$dir"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$base/$archive" -o "$archive"
+          printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$archive" | sha256sum --check -
+          tar -xzf "$archive" gitleaks
+          "$dir/gitleaks" version
+          cd "$GITHUB_WORKSPACE"
+          "$dir/gitleaks" git --redact=100 --log-opts='--all' --exit-code=1 .

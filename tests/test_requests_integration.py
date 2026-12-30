@@ -19,6 +19,7 @@ class TestRequestsIntegration(unittest.TestCase):
         response = requests.Response()
         response.status_code = 200
         response._content = b'{"origin":"203.0.113.25"}'
+        response._content_consumed = True
         for enabled in (False, True):
             with self.subTest(enabled=enabled), patch.multiple(
                 config, PROXY_ENABLED=enabled, PROXY_HOST="127.0.0.1",
@@ -44,3 +45,36 @@ class TestRequestsIntegration(unittest.TestCase):
                 } if enabled else {}
                 self.assertEqual(dict(kwargs["proxies"]), expected)
                 self.assertIs(kwargs["verify"], True)
+                self.assertIs(kwargs["stream"], True)
+
+    def test_redirect_body_is_not_drained_by_requests(self):
+        response = requests.Response()
+        response.status_code = 302
+        response.headers["Location"] = "https://example.invalid/"
+        from unittest.mock import Mock
+        response.raw = Mock()
+        with patch.multiple(
+            config, PROXY_ENABLED=False, PROXY_HOST="", PROXY_PORT="", PROXY_USERNAME="",
+            PROXY_PASSWORD="",
+        ), patch.object(
+            requests.adapters.HTTPAdapter, "send", return_value=response
+        ) as send, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(checker.check_connection(), 1)
+        send.assert_called_once()
+        response.raw.read.assert_not_called()
+
+    def test_rejected_encoding_never_downloaded_by_requests(self):
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Encoding"] = "gzip"
+        from unittest.mock import Mock
+        response.raw = Mock()
+        with patch.multiple(
+            config, PROXY_ENABLED=False, PROXY_HOST="", PROXY_PORT="", PROXY_USERNAME="",
+            PROXY_PASSWORD="",
+        ), patch.object(
+            requests.adapters.HTTPAdapter, "send", return_value=response
+        ) as send, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(checker.check_connection(), 1)
+        send.assert_called_once()
+        response.raw.read.assert_not_called()
